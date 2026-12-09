@@ -255,9 +255,10 @@ def enrich_with_ta(rows: list[dict]) -> list[dict]:
     return enriched
 
 
-def build_dashboard_html(payload: dict) -> str:
-    """Build a standalone, animated HTML/Tailwind dashboard embedding the live scan JSON."""
+def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
+    """Build a standalone, animated HTML/Tailwind dashboard embedding the scan JSON."""
     data_json = json.dumps(payload, ensure_ascii=False)
+    live_flag = "true" if live_server else "false"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -414,7 +415,7 @@ def build_dashboard_html(payload: dict) -> str:
 
   <script>
     let DATA = {data_json};
-    const IS_LIVE_SERVER = window.location.protocol.startsWith("http");
+    const IS_LIVE_SERVER = {live_flag};
 
     let sortKey = "rs_rating";
     let sortAsc = false;
@@ -723,7 +724,9 @@ def build_dashboard_html(payload: dict) -> str:
 
       if (!IS_LIVE_SERVER) {{
         refreshNowBtn.disabled = true;
-        refreshStatus.textContent = "Static file mode — run python live_dashboard_server.py for live refresh";
+        refreshStatus.textContent = window.location.protocol.startsWith("http")
+          ? `Cloud snapshot · Last scan: ${{DATA.generated_at_ist || "—"}}`
+          : "Static file mode — run python live_dashboard_server.py for live refresh";
         return;
       }}
       refreshNowBtn.disabled = isRefreshing;

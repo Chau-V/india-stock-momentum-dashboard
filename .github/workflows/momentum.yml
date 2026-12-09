@@ -1,0 +1,61 @@
+name: NIFTY 50 Momentum Dashboard
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    # Mon-Fri at 10:15 UTC = 15:45 IST (15 minutes after NSE market close)
+    - cron: "15 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run NIFTY 50 momentum scan
+        run: python run_momentum_scan.py --no-open
+
+      - name: Prepare GitHub Pages site
+        run: |
+          mkdir -p _site
+          cp dashboard.html _site/index.html
+          cp output/momentum_report.json _site/momentum_report.json
+          cp output/nifty50_rs_table.csv _site/nifty50_rs_table.csv
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

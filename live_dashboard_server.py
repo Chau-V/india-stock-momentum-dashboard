@@ -82,7 +82,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html", "/dashboard.html"):
-            html = run_momentum_scan.build_dashboard_html(_get_latest()).encode("utf-8")
+            html = run_momentum_scan.build_dashboard_html(_get_latest(), live_server=True).encode("utf-8")
             self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html)
             return
         if path == "/api/data":
