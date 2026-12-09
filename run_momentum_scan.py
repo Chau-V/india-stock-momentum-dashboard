@@ -685,8 +685,12 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
     }});
 
     // Live refresh controller (Manual / Auto with custom interval)
-    let refreshMode = localStorage.getItem("ag_refresh_mode") || "manual";
-    let autoSeconds = Number(localStorage.getItem("ag_auto_seconds") || 300);
+    const IS_CLOUD_PAGES = !IS_LIVE_SERVER && window.location.protocol.startsWith("http");
+    const CAN_REFRESH = IS_LIVE_SERVER || IS_CLOUD_PAGES;
+    const MODE_KEY = IS_CLOUD_PAGES ? "ag_cloud_refresh_mode" : "ag_local_refresh_mode";
+    const SEC_KEY = IS_CLOUD_PAGES ? "ag_cloud_auto_seconds" : "ag_local_auto_seconds";
+    let refreshMode = localStorage.getItem(MODE_KEY) || (IS_CLOUD_PAGES ? "auto" : "manual");
+    let autoSeconds = Number(localStorage.getItem(SEC_KEY) || (IS_CLOUD_PAGES ? 900 : 300));
     let countdown = autoSeconds;
     let isRefreshing = false;
     let tickTimer = null;
@@ -722,35 +726,48 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
       modeAutoBtn.className = "px-3 py-1.5 rounded-md font-semibold transition cursor-pointer " + (isAuto ? "bg-indigo-600 text-white" : "text-slate-300 hover:text-white");
       autoConfigGroup.style.opacity = isAuto ? "1" : "0.55";
 
-      if (!IS_LIVE_SERVER) {{
+      if (!CAN_REFRESH) {{
         refreshNowBtn.disabled = true;
-        refreshStatus.textContent = window.location.protocol.startsWith("http")
-          ? `Cloud snapshot · Last scan: ${{DATA.generated_at_ist || "—"}}`
-          : "Static file mode — run python live_dashboard_server.py for live refresh";
+        refreshStatus.textContent = "Static file mode — run python live_dashboard_server.py for live refresh";
         return;
       }}
       refreshNowBtn.disabled = isRefreshing;
+      const intervalLabel = autoSeconds >= 60 && autoSeconds % 60 === 0 ? `${{autoSeconds / 60}}m` : `${{autoSeconds}}s`;
       if (isRefreshing) {{
-        refreshStatus.textContent = "Fetching live yfinance quotes & rescanning...";
+        refreshStatus.textContent = IS_CLOUD_PAGES
+          ? "Checking latest cloud snapshot..."
+          : "Fetching live yfinance quotes & rescanning...";
       }} else if (isAuto) {{
-        refreshStatus.textContent = `Auto refresh every ${{autoSeconds >= 60 && autoSeconds % 60 === 0 ? (autoSeconds / 60) + "m" : autoSeconds + "s"}} · Next in ${{fmtCountdown(countdown)}}`;
+        const prefix = IS_CLOUD_PAGES ? "Cloud auto-sync" : "Auto refresh";
+        refreshStatus.textContent = `${{prefix}} every ${{intervalLabel}} · Next in ${{fmtCountdown(countdown)}} · Scan: ${{DATA.generated_at_ist || "—"}}`;
       }} else {{
-        refreshStatus.textContent = `Manual mode · Last scan: ${{DATA.generated_at_ist || "—"}}`;
+        const prefix = IS_CLOUD_PAGES ? "Cloud manual mode" : "Manual mode";
+        refreshStatus.textContent = `${{prefix}} · Last scan: ${{DATA.generated_at_ist || "—"}}`;
       }}
     }}
 
     async function triggerRefresh() {{
-      if (!IS_LIVE_SERVER || isRefreshing) return;
+      if (!CAN_REFRESH || isRefreshing) return;
       isRefreshing = true;
       refreshNowBtn.textContent = "Refreshing...";
       updateRefreshUI();
       try {{
-        const resp = await fetch("/api/refresh", {{ method: "POST" }});
-        const result = await resp.json();
-        if (!resp.ok || !result.ok) {{
-          throw new Error(result.error || `HTTP ${{resp.status}}`);
+        let nextData;
+        if (IS_LIVE_SERVER) {{
+          const resp = await fetch("/api/refresh", {{ method: "POST" }});
+          const result = await resp.json();
+          if (!resp.ok || !result.ok) {{
+            throw new Error(result.error || `HTTP ${{resp.status}}`);
+          }}
+          nextData = result.data;
+        }} else {{
+          const resp = await fetch(`./momentum_report.json?t=${{Date.now()}}`, {{ cache: "no-store" }});
+          if (!resp.ok) {{
+            throw new Error(`HTTP ${{resp.status}}`);
+          }}
+          nextData = await resp.json();
         }}
-        DATA = result.data;
+        DATA = nextData;
         populateFilters();
         renderHeaderAndKpis();
         runPipelineAnimation();
@@ -770,7 +787,7 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
     function startTickLoop() {{
       if (tickTimer) clearInterval(tickTimer);
       tickTimer = setInterval(() => {{
-        if (!IS_LIVE_SERVER || refreshMode !== "auto" || isRefreshing) return;
+        if (!CAN_REFRESH || refreshMode !== "auto" || isRefreshing) return;
         countdown -= 1;
         if (countdown <= 0) {{
           triggerRefresh();
@@ -791,25 +808,25 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
       }}
       autoSeconds = secs;
       countdown = autoSeconds;
-      localStorage.setItem("ag_auto_seconds", String(autoSeconds));
+      localStorage.setItem(SEC_KEY, String(autoSeconds));
       updateRefreshUI();
     }}
 
     modeManualBtn.addEventListener("click", () => {{
       refreshMode = "manual";
-      localStorage.setItem("ag_refresh_mode", refreshMode);
+      localStorage.setItem(MODE_KEY, refreshMode);
       updateRefreshUI();
     }});
 
     modeAutoBtn.addEventListener("click", () => {{
       refreshMode = "auto";
-      localStorage.setItem("ag_refresh_mode", refreshMode);
+      localStorage.setItem(MODE_KEY, refreshMode);
       applyUserInterval();
     }});
 
     applyIntervalBtn.addEventListener("click", () => {{
       refreshMode = "auto";
-      localStorage.setItem("ag_refresh_mode", refreshMode);
+      localStorage.setItem(MODE_KEY, refreshMode);
       applyUserInterval();
     }});
 
