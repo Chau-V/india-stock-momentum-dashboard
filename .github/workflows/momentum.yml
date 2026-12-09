@@ -5,8 +5,10 @@ on:
     branches:
       - main
   schedule:
-    # Mon-Fri at 10:15 UTC = 15:45 IST (15 minutes after NSE market close)
-    - cron: "15 10 * * 1-5"
+    # Mon-Fri every 15 minutes during NSE market hours (09:15-15:45 IST = 03:45-10:15 UTC)
+    - cron: "45 3 * * 1-5"
+    - cron: "*/15 4-9 * * 1-5"
+    - cron: "0,15 10 * * 1-5"
   workflow_dispatch:
 
 permissions:
