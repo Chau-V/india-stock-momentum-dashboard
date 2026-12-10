@@ -108,6 +108,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         print(f"[{self.log_date_time_string()}] {format % args}")
 
 
+class ExclusiveHTTPServer(ThreadingHTTPServer):
+    """Prevent duplicate listeners on the same Windows port."""
+
+    allow_reuse_address = False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Live NIFTY 50 Momentum Dashboard server.")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
@@ -118,7 +124,11 @@ def main() -> int:
 
     _load_or_build_initial(refresh_on_start=args.refresh_on_start)
 
-    server = ThreadingHTTPServer((args.host, args.port), DashboardHandler)
+    try:
+        server = ExclusiveHTTPServer((args.host, args.port), DashboardHandler)
+    except OSError as exc:
+        print(f"Port {args.port} is already in use ({exc}). Stop the existing server before starting a new one.")
+        return 1
     url = f"http://{args.host}:{args.port}/"
     print(f"Live dashboard server running at {url} (Press Ctrl+C to stop)")
 

@@ -154,6 +154,11 @@ def fetch_nifty50_data(period: str = "2y") -> dict:
             high_px = float(last_row["High"])
             low_px = float(last_row["Low"])
             curr_px = float(last_row["Close"])
+            session_date = str(last_row["Date"])
+            quote_time_ist = f"{session_date}"
+            open_time_ist = session_date
+            high_time_ist = session_date
+            low_time_ist = session_date
             try:
                 fi = yf.Ticker("^NSEI").fast_info
                 if fi.get("lastPrice"):
@@ -166,15 +171,67 @@ def fetch_nifty50_data(period: str = "2y") -> dict:
                     low_px = float(fi["dayLow"])
             except Exception:
                 pass
+            try:
+                intra = yf.download("^NSEI", period="5d", interval="1m", auto_adjust=False, progress=False)
+                if not intra.empty:
+                    if isinstance(intra.columns, pd.MultiIndex):
+                        intra.columns = intra.columns.get_level_values(0)
+                    idx = intra.index
+                    if idx.tz is None:
+                        idx = idx.tz_localize("UTC")
+                    intra = intra.copy()
+                    intra.index = idx.tz_convert(IST)
+                    today_intra = intra[intra.index.strftime("%Y-%m-%d") == session_date]
+                    if not today_intra.empty:
+                        quote_time_ist = today_intra.index[-1].strftime("%Y-%m-%d %H:%M IST")
+                        open_time_ist = today_intra.index[0].strftime("%H:%M IST")
+                        hi_ts = today_intra["High"].idxmax()
+                        lo_ts = today_intra["Low"].idxmin()
+                        hi_1m = float(today_intra.loc[hi_ts, "High"])
+                        lo_1m = float(today_intra.loc[lo_ts, "Low"])
+                        if hi_1m >= high_px:
+                            high_px = hi_1m
+                        high_time_ist = hi_ts.strftime("%H:%M IST")
+                        if lo_1m <= low_px:
+                            low_px = lo_1m
+                        low_time_ist = lo_ts.strftime("%H:%M IST")
+                        if float(today_intra["Close"].iloc[-1]) > 0 and curr_px == float(last_row["Close"]):
+                            curr_px = float(today_intra["Close"].iloc[-1])
+            except Exception:
+                pass
             chg = curr_px - prev_close
             chg_pct = (chg / prev_close * 100.0) if prev_close else 0.0
+            cutoff_52w = (pd.to_datetime(session_date) - pd.Timedelta(days=365)).strftime("%Y-%m-%d")
+            w52 = ncsv[ncsv["Date"].astype(str) >= cutoff_52w]
+            if w52.empty:
+                w52 = ncsv.tail(252)
+            hi_52_idx = w52["High"].astype(float).idxmax()
+            lo_52_idx = w52["Low"].astype(float).idxmin()
+            high_52w = float(w52.loc[hi_52_idx, "High"])
+            high_52w_date = str(w52.loc[hi_52_idx, "Date"])
+            low_52w = float(w52.loc[lo_52_idx, "Low"])
+            low_52w_date = str(w52.loc[lo_52_idx, "Date"])
+            if high_px > high_52w:
+                high_52w = high_px
+                high_52w_date = session_date
+            if low_px < low_52w:
+                low_52w = low_px
+                low_52w_date = session_date
             nifty_index = {
-                "session_date": str(last_row["Date"]),
+                "session_date": session_date,
+                "quote_time_ist": quote_time_ist,
+                "open_time_ist": open_time_ist,
+                "high_time_ist": high_time_ist,
+                "low_time_ist": low_time_ist,
                 "prev_close_date": str(prev_row["Date"]),
                 "prev_close": round(prev_close, 2),
                 "open": round(open_px, 2),
                 "high": round(high_px, 2),
                 "low": round(low_px, 2),
+                "high_52w": round(high_52w, 2),
+                "high_52w_date": high_52w_date,
+                "low_52w": round(low_52w, 2),
+                "low_52w_date": low_52w_date,
                 "current": round(curr_px, 2),
                 "change": round(chg, 2),
                 "change_pct": round(chg_pct, 2),
@@ -521,7 +578,7 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div class="flex flex-wrap items-baseline gap-3">
             <div>
-              <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">NIFTY 50 Index (${{n.session_date || DATA.as_of}})</div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">NIFTY 50 Index (${{n.quote_time_ist || n.session_date || DATA.as_of}})</div>
               <div class="flex items-center gap-2.5 mt-0.5">
                 <span class="text-2xl font-bold font-mono text-white">${{fmtNum(n.current)}}</span>
                 <span class="text-xs font-mono font-semibold px-2 py-0.5 rounded border ${{chgCls}}">
@@ -530,22 +587,30 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
               </div>
             </div>
           </div>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6 text-xs">
+          <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 text-xs">
             <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
               <div class="text-slate-400">Prev Close <span class="text-[10px] text-slate-500">(${{n.prev_close_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-slate-100 text-sm mt-0.5">${{fmtNum(n.prev_close)}}</div>
             </div>
             <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Open</div>
+              <div class="text-slate-400">Open <span class="text-[10px] text-slate-500">(${{n.open_time_ist || n.session_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-slate-100 text-sm mt-0.5">${{fmtNum(n.open)}}</div>
             </div>
             <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Day High</div>
+              <div class="text-slate-400">Day High <span class="text-[10px] text-slate-500">(${{n.high_time_ist || n.session_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-emerald-300 text-sm mt-0.5">${{fmtNum(n.high)}}</div>
             </div>
             <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Day Low</div>
+              <div class="text-slate-400">Day Low <span class="text-[10px] text-slate-500">(${{n.low_time_ist || n.session_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-rose-300 text-sm mt-0.5">${{fmtNum(n.low)}}</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div class="text-slate-400">52W High <span class="text-[10px] text-slate-500">(${{n.high_52w_date || "—"}})</span></div>
+              <div class="font-mono font-semibold text-emerald-300 text-sm mt-0.5">${{fmtNum(n.high_52w)}}</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div class="text-slate-400">52W Low <span class="text-[10px] text-slate-500">(${{n.low_52w_date || "—"}})</span></div>
+              <div class="font-mono font-semibold text-rose-300 text-sm mt-0.5">${{fmtNum(n.low_52w)}}</div>
             </div>
           </div>
         </div>
