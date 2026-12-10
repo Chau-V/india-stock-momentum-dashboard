@@ -575,41 +575,39 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
       const chgCls = up ? "text-emerald-400 bg-emerald-500/15 border-emerald-500/30" : "text-rose-400 bg-rose-500/15 border-rose-500/30";
       const sign = up ? "+" : "";
       el.innerHTML = `
-        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div class="flex flex-wrap items-baseline gap-3">
-            <div>
-              <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">NIFTY 50 Index (${{n.quote_time_ist || n.session_date || DATA.as_of}})</div>
-              <div class="flex items-center gap-2.5 mt-0.5">
-                <span class="text-2xl font-bold font-mono text-white">${{fmtNum(n.current)}}</span>
-                <span class="text-xs font-mono font-semibold px-2 py-0.5 rounded border ${{chgCls}}">
-                  ${{sign}}${{fmtNum(n.change)}} (${{sign}}${{Number(n.change_pct).toFixed(2)}}%)
-                </span>
-              </div>
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div class="shrink-0">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">NIFTY 50 Index (${{n.quote_time_ist || n.session_date || DATA.as_of}})</div>
+            <div class="flex items-center gap-2 mt-0.5">
+              <span class="text-xl xl:text-2xl font-bold font-mono text-white">${{fmtNum(n.current)}}</span>
+              <span class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded border ${{chgCls}}">
+                ${{sign}}${{fmtNum(n.change)}} (${{sign}}${{Number(n.change_pct).toFixed(2)}}%)
+              </span>
             </div>
           </div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 text-xs">
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Prev Close <span class="text-[10px] text-slate-500">(${{n.prev_close_date || "—"}})</span></div>
+          <div class="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 min-w-0">
+              <div class="text-[11px] leading-tight text-slate-400">Prev Close <span class="text-[10px] text-slate-500 whitespace-nowrap">(${{n.prev_close_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-slate-100 text-sm mt-0.5">${{fmtNum(n.prev_close)}}</div>
             </div>
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Open <span class="text-[10px] text-slate-500">(${{n.open_time_ist || n.session_date || "—"}})</span></div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 min-w-0">
+              <div class="text-[11px] leading-tight text-slate-400">Open <span class="text-[10px] text-slate-500 whitespace-nowrap">(${{n.open_time_ist || n.session_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-slate-100 text-sm mt-0.5">${{fmtNum(n.open)}}</div>
             </div>
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Day High <span class="text-[10px] text-slate-500">(${{n.high_time_ist || n.session_date || "—"}})</span></div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 min-w-0">
+              <div class="text-[11px] leading-tight text-slate-400">Day High <span class="text-[10px] text-slate-500 whitespace-nowrap">(${{n.high_time_ist || n.session_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-emerald-300 text-sm mt-0.5">${{fmtNum(n.high)}}</div>
             </div>
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">Day Low <span class="text-[10px] text-slate-500">(${{n.low_time_ist || n.session_date || "—"}})</span></div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 min-w-0">
+              <div class="text-[11px] leading-tight text-slate-400">Day Low <span class="text-[10px] text-slate-500 whitespace-nowrap">(${{n.low_time_ist || n.session_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-rose-300 text-sm mt-0.5">${{fmtNum(n.low)}}</div>
             </div>
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">52W High <span class="text-[10px] text-slate-500">(${{n.high_52w_date || "—"}})</span></div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 min-w-0">
+              <div class="text-[11px] leading-tight text-slate-400">52W High <span class="text-[10px] text-slate-500 whitespace-nowrap">(${{n.high_52w_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-emerald-300 text-sm mt-0.5">${{fmtNum(n.high_52w)}}</div>
             </div>
-            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div class="text-slate-400">52W Low <span class="text-[10px] text-slate-500">(${{n.low_52w_date || "—"}})</span></div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 min-w-0">
+              <div class="text-[11px] leading-tight text-slate-400">52W Low <span class="text-[10px] text-slate-500 whitespace-nowrap">(${{n.low_52w_date || "—"}})</span></div>
               <div class="font-mono font-semibold text-rose-300 text-sm mt-0.5">${{fmtNum(n.low_52w)}}</div>
             </div>
           </div>
