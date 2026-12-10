@@ -143,6 +143,45 @@ def fetch_nifty50_data(period: str = "2y") -> dict:
     nifty_df = yf.download("^NSEI", period=period, interval="1d", auto_adjust=False, progress=False)
     nifty_ok = _save_ohlcv_csv(nifty_df, DATA_DIR / "NIFTY.csv")
 
+    nifty_index = None
+    if nifty_ok:
+        try:
+            ncsv = pd.read_csv(DATA_DIR / "NIFTY.csv")
+            last_row = ncsv.iloc[-1]
+            prev_row = ncsv.iloc[-2] if len(ncsv) >= 2 else last_row
+            prev_close = float(prev_row["Close"])
+            open_px = float(last_row["Open"])
+            high_px = float(last_row["High"])
+            low_px = float(last_row["Low"])
+            curr_px = float(last_row["Close"])
+            try:
+                fi = yf.Ticker("^NSEI").fast_info
+                if fi.get("lastPrice"):
+                    curr_px = float(fi["lastPrice"])
+                if fi.get("open"):
+                    open_px = float(fi["open"])
+                if fi.get("dayHigh"):
+                    high_px = float(fi["dayHigh"])
+                if fi.get("dayLow"):
+                    low_px = float(fi["dayLow"])
+            except Exception:
+                pass
+            chg = curr_px - prev_close
+            chg_pct = (chg / prev_close * 100.0) if prev_close else 0.0
+            nifty_index = {
+                "session_date": str(last_row["Date"]),
+                "prev_close_date": str(prev_row["Date"]),
+                "prev_close": round(prev_close, 2),
+                "open": round(open_px, 2),
+                "high": round(high_px, 2),
+                "low": round(low_px, 2),
+                "current": round(curr_px, 2),
+                "change": round(chg, 2),
+                "change_pct": round(chg_pct, 2),
+            }
+        except Exception:
+            nifty_index = None
+
     # India VIX (^INDIAVIX) latest close for regime context
     vix_close = None
     try:
@@ -155,7 +194,7 @@ def fetch_nifty50_data(period: str = "2y") -> dict:
         vix_close = None
 
     print(f"Saved {len(saved)}/{len(symbols)} stock CSVs (failed: {failed}). NIFTY benchmark: {nifty_ok}, India VIX: {vix_close}")
-    return {"saved": saved, "failed": failed, "nifty_ok": nifty_ok, "vix": vix_close}
+    return {"saved": saved, "failed": failed, "nifty_ok": nifty_ok, "nifty_index": nifty_index, "vix": vix_close}
 
 
 def run_skill_json(script: Path, args: list[str]) -> dict:
@@ -326,11 +365,17 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
 
       <div class="flex flex-wrap items-center gap-3">
         <span id="refreshStatus" class="text-xs font-mono text-slate-300"></span>
+        <a id="cloudTriggerLink" href="https://github.com/Chau-V/india-stock-momentum-dashboard/actions/workflows/momentum.yml" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-indigo-300 transition">
+          Trigger Cloud Scan ↗
+        </a>
         <button id="refreshNowBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white transition cursor-pointer">
           Refresh Now
         </button>
       </div>
     </section>
+
+    <!-- NIFTY 50 Index Snapshot -->
+    <section id="niftyStrip" class="bg-slate-900/80 border border-slate-800 rounded-xl p-4"></section>
 
     <!-- KPI Cards -->
     <section id="kpiGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></section>
@@ -461,7 +506,54 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
       requestAnimationFrame(step);
     }}
 
+    function renderNiftyStrip() {{
+      const el = document.getElementById("niftyStrip");
+      const n = DATA.nifty_index;
+      if (!n) {{
+        el.classList.add("hidden");
+        return;
+      }}
+      el.classList.remove("hidden");
+      const up = Number(n.change) >= 0;
+      const chgCls = up ? "text-emerald-400 bg-emerald-500/15 border-emerald-500/30" : "text-rose-400 bg-rose-500/15 border-rose-500/30";
+      const sign = up ? "+" : "";
+      el.innerHTML = `
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div class="flex flex-wrap items-baseline gap-3">
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">NIFTY 50 Index (${{n.session_date || DATA.as_of}})</div>
+              <div class="flex items-center gap-2.5 mt-0.5">
+                <span class="text-2xl font-bold font-mono text-white">${{fmtNum(n.current)}}</span>
+                <span class="text-xs font-mono font-semibold px-2 py-0.5 rounded border ${{chgCls}}">
+                  ${{sign}}${{fmtNum(n.change)}} (${{sign}}${{Number(n.change_pct).toFixed(2)}}%)
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6 text-xs">
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div class="text-slate-400">Prev Close <span class="text-[10px] text-slate-500">(${{n.prev_close_date || "—"}})</span></div>
+              <div class="font-mono font-semibold text-slate-100 text-sm mt-0.5">${{fmtNum(n.prev_close)}}</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div class="text-slate-400">Open</div>
+              <div class="font-mono font-semibold text-slate-100 text-sm mt-0.5">${{fmtNum(n.open)}}</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div class="text-slate-400">Day High</div>
+              <div class="font-mono font-semibold text-emerald-300 text-sm mt-0.5">${{fmtNum(n.high)}}</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+              <div class="text-slate-400">Day Low</div>
+              <div class="font-mono font-semibold text-rose-300 text-sm mt-0.5">${{fmtNum(n.low)}}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }}
+
     function renderHeaderAndKpis() {{
+      renderNiftyStrip();
       document.getElementById("metaSubtitle").textContent =
         `As of ${{DATA.as_of}} · Benchmark: NIFTY (${{DATA.bench_rating ?? "—"}} RS) · Generated ${{DATA.generated_at_ist}}`;
 
@@ -702,7 +794,12 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
     const intervalUnitSelect = document.getElementById("intervalUnit");
     const applyIntervalBtn = document.getElementById("applyIntervalBtn");
     const refreshNowBtn = document.getElementById("refreshNowBtn");
+    const cloudTriggerLink = document.getElementById("cloudTriggerLink");
     const refreshStatus = document.getElementById("refreshStatus");
+
+    if (IS_CLOUD_PAGES && cloudTriggerLink) {{
+      cloudTriggerLink.classList.remove("hidden");
+    }}
 
     function syncIntervalInputsFromSeconds() {{
       if (autoSeconds % 60 === 0 && autoSeconds >= 60) {{
@@ -890,6 +987,7 @@ def generate_report() -> dict:
         "as_of": as_of_str,
         "generated_at_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "india_vix": fetch_info["vix"],
+        "nifty_index": fetch_info.get("nifty_index"),
         "regime_label": regime_label,
         "regime_detail": regime_data,
         "bench_rating": rs_data.get("bench_rating"),
