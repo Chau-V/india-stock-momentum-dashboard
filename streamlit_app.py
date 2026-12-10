@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Streamlit Community Cloud & local live app for the NIFTY 50 Momentum Dashboard.
+
+Matches the exact styling, typography, card spacing, Replay Scan Animation button,
+and full 50-stock screener of dashboard.html while running live yfinance refreshes.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from datetime import timedelta
+from pathlib import Path
+
+import streamlit as st
+import streamlit.components.v1 as components
+
+import run_momentum_scan
+
+PROJECT_DIR = Path(__file__).resolve().parent
+_SCAN_LOCK = threading.Lock()
+
+st.set_page_config(
+    page_title="NIFTY 50 Momentum Dashboard",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+st.markdown(
+    """
+    <style>
+      header[data-testid="stHeader"] { background: transparent; height: 2rem; }
+      .stApp { background-color: #020617; color: #f1f5f9; }
+      .block-container {
+        max-width: 1280px;
+        padding-top: 0.75rem;
+        padding-bottom: 0.5rem;
+        padding-left: 1.5rem;
+        padding-right: 1.5rem;
+      }
+      @keyframes pulseDot {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50% { transform: scale(1.45); opacity: 0.55; }
+      }
+      .pulse-dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        background: #34d399;
+        animation: pulseDot 1.8s infinite ease-in-out;
+      }
+      /* Kill hidden anchor element height & gaps */
+      div[data-testid="stElementContainer"]:has(.refresh-bar-anchor),
+      div[data-testid="stElementContainer"]:has(.replay-btn-anchor),
+      div[data-testid="stElementContainer"]:has(.refresh-btn-anchor),
+      .element-container:has(.refresh-bar-anchor),
+      .element-container:has(.replay-btn-anchor),
+      .element-container:has(.refresh-btn-anchor) {
+        display: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        height: 0 !important;
+      }
+      /* Uniform 24px gap matching Tailwind space-y-6 */
+      section.main div[data-testid="stVerticalBlock"],
+      div[data-testid="stMainBlockContainer"] div[data-testid="stVerticalBlock"] {
+        gap: 1.25rem !important;
+      }
+      /* Header row bottom border (replaces extra <hr> block) */
+      div[data-testid="stHorizontalBlock"]:has(.replay-btn-anchor) {
+        border-bottom: 1px solid #1e293b;
+        padding-bottom: 1.1rem;
+        margin-bottom: 0 !important;
+      }
+      /* Header Replay button (indigo) */
+      div[data-testid="stColumn"]:has(.replay-btn-anchor) button {
+        background-color: #4f46e5 !important;
+        border: 1px solid #4f46e5 !important;
+        color: #ffffff !important;
+        font-size: 0.75rem !important;
+        font-weight: 600 !important;
+        border-radius: 0.5rem !important;
+        padding: 0.48rem 0.85rem !important;
+        min-height: 2.15rem !important;
+        line-height: 1.2 !important;
+        white-space: nowrap !important;
+      }
+      div[data-testid="stColumn"]:has(.replay-btn-anchor) button:hover {
+        background-color: #6366f1 !important;
+        border-color: #6366f1 !important;
+      }
+      /* Compact Data Refresh bar matching original Tailwind card */
+      div[data-testid="stVerticalBlockBorderWrapper"]:has(.refresh-bar-anchor),
+      div[data-testid="stVerticalBlock"]:has(.refresh-bar-anchor) {
+        background: rgba(15, 23, 42, 0.8) !important;
+        border: 1px solid #1e293b !important;
+        border-radius: 0.75rem !important;
+        padding: 0.65rem 1rem !important;
+        gap: 0 !important;
+        margin: 0 !important;
+      }
+      div[data-testid="stVerticalBlockBorderWrapper"]:has(.refresh-bar-anchor) > div,
+      div[data-testid="stVerticalBlockBorderWrapper"]:has(.refresh-bar-anchor) div[data-testid="stVerticalBlock"] {
+        gap: 0 !important;
+        padding: 0 !important;
+      }
+      /* Refresh Now button (emerald) */
+      div[data-testid="stColumn"]:has(.refresh-btn-anchor) button {
+        background-color: #059669 !important;
+        border: 1px solid #059669 !important;
+        color: #ffffff !important;
+        font-size: 0.75rem !important;
+        font-weight: 600 !important;
+        border-radius: 0.5rem !important;
+        padding: 0.45rem 0.9rem !important;
+        min-height: 2.1rem !important;
+        white-space: nowrap !important;
+      }
+      div[data-testid="stColumn"]:has(.refresh-btn-anchor) button:hover {
+        background-color: #10b981 !important;
+        border-color: #10b981 !important;
+      }
+      iframe[title="st.iframe"],
+      iframe[title="streamlit.components.v1.html"] {
+        border: none !important;
+        width: 100% !important;
+        display: block !important;
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def run_cached_scan() -> dict:
+    """Thread-safe scan cached briefly so concurrent sessions share fresh results."""
+    with _SCAN_LOCK:
+        return run_momentum_scan.generate_report()
+
+
+def get_initial_payload() -> dict:
+    """Run an initial live scan on first visit."""
+    if "payload" not in st.session_state:
+        with st.spinner("Fetching live NIFTY 50 momentum data via yfinance..."):
+            st.session_state["payload"] = run_cached_scan()
+            st.session_state["last_scan_ts"] = time.time()
+    if "replay_nonce" not in st.session_state:
+        st.session_state["replay_nonce"] = 0
+    return st.session_state["payload"]
+
+
+def refresh_payload() -> dict:
+    """Force a fresh yfinance download + skills scan."""
+    run_cached_scan.clear()
+    data = run_cached_scan()
+    st.session_state["payload"] = data
+    st.session_state["last_scan_ts"] = time.time()
+    return data
+
+
+def render_top_header(payload: dict) -> None:
+    """Render the top header matching dashboard.html fonts, sizes, and right-side actions."""
+    regime_label = str(payload.get("regime_label", "confirmed")).upper()
+    vix = payload.get("india_vix")
+    vix_text = f" · VIX {vix}" if vix is not None else ""
+    badge_styles = {
+        "CONFIRMED": "background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#6ee7b7;",
+        "PRESSURE": "background:rgba(245,158,11,0.15); border:1px solid rgba(245,158,11,0.4); color:#fcd34d;",
+        "RALLY": "background:rgba(14,165,233,0.15); border:1px solid rgba(14,165,233,0.4); color:#7dd3fc;",
+        "CORRECTION": "background:rgba(244,63,94,0.15); border:1px solid rgba(244,63,94,0.4); color:#fda4af;",
+    }.get(regime_label, "background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#6ee7b7;")
+
+    h_left, h_replay, h_badge = st.columns([5.2, 1.35, 1.75], vertical_alignment="center")
+    with h_left:
+        st.markdown(
+            f"""
+            <div>
+              <div style="display:flex; align-items:center; gap:0.6rem;">
+                <span class="pulse-dot"></span>
+                <span style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.1em; color:#34d399; font-weight:600;">
+                  NSE NIFTY 50 · MOMENTUM SCREENER
+                </span>
+              </div>
+              <div role="heading" aria-level="1" style="font-size:1.875rem; line-height:2.25rem; font-weight:700; letter-spacing:-0.025em; margin:0.25rem 0 0 0; padding:0; color:#f1f5f9;">
+                NIFTY 50 Momentum &amp; Relative Strength Dashboard
+              </div>
+              <p style="font-size:0.875rem; line-height:1.25rem; color:#94a3b8; margin:0.25rem 0 0 0; padding:0;">
+                As of {payload.get('as_of', '—')} · Benchmark: NIFTY ({payload.get('bench_rating', '—')} RS) · Generated {payload.get('generated_at_ist', '—')}
+              </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with h_replay:
+        st.markdown('<span class="replay-btn-anchor"></span>', unsafe_allow_html=True)
+        if st.button("Replay Scan Animation", key="replay_header_btn", use_container_width=True):
+            st.session_state["replay_nonce"] = st.session_state.get("replay_nonce", 0) + 1
+    with h_badge:
+        st.markdown(
+            f"<div style='text-align:right;'>"
+            f"<span style='{badge_styles} padding:0.5rem 0.75rem; border-radius:0.5rem; font-size:0.75rem; font-weight:600; display:inline-block; white-space:nowrap;'>"
+            f"Market Regime: {regime_label}{vix_text}</span></div>",
+            unsafe_allow_html=True,
+        )
+
+
+def main() -> None:
+    get_initial_payload()
+
+    render_top_header(st.session_state["payload"])
+
+    # Compact single-row Data Refresh Bar matching original dashboard
+    with st.container(border=True):
+        st.markdown('<span class="refresh-bar-anchor"></span>', unsafe_allow_html=True)
+        lbl_col, mode_col, ev_lbl, int_col, unit_col, status_col, btn_col = st.columns(
+            [0.85, 1.2, 0.38, 0.72, 1.05, 3.05, 1.03],
+            vertical_alignment="center",
+        )
+        with lbl_col:
+            st.markdown(
+                "<div style='font-size:0.75rem; font-weight:600; letter-spacing:0.05em; color:#94a3b8; text-transform:uppercase; white-space:nowrap;'>DATA REFRESH:</div>",
+                unsafe_allow_html=True,
+            )
+        with mode_col:
+            mode = st.radio(
+                "Mode",
+                ["Manual", "Auto"],
+                horizontal=True,
+                index=1,
+                label_visibility="collapsed",
+            )
+        with ev_lbl:
+            st.markdown("<div style='font-size:0.75rem; color:#94a3b8;'>Every</div>", unsafe_allow_html=True)
+        with int_col:
+            interval_val = st.number_input(
+                "Interval",
+                min_value=1,
+                max_value=1440,
+                value=15,
+                step=1,
+                label_visibility="collapsed",
+            )
+        with unit_col:
+            interval_unit = st.selectbox(
+                "Unit",
+                ["minutes", "seconds (min 15s)"],
+                index=0,
+                label_visibility="collapsed",
+            )
+
+        secs = int(interval_val) * 60 if interval_unit == "minutes" else max(15, int(interval_val))
+        interval_label = f"{secs // 60}m" if secs % 60 == 0 and secs >= 60 else f"{secs}s"
+        status_text = (
+            f"Auto live scan every {interval_label} · Scan: {st.session_state['payload'].get('generated_at_ist', '—')}"
+            if mode == "Auto"
+            else f"Manual mode · Last scan: {st.session_state['payload'].get('generated_at_ist', '—')}"
+        )
+        with status_col:
+            st.markdown(
+                f"<div style='text-align:right; font-family:ui-monospace,monospace; font-size:0.74rem; color:#cbd5e1; white-space:nowrap;'>{status_text}</div>",
+                unsafe_allow_html=True,
+            )
+        with btn_col:
+            st.markdown('<span class="refresh-btn-anchor"></span>', unsafe_allow_html=True)
+            if st.button("Refresh Now", type="primary", use_container_width=True):
+                with st.spinner("Fetching live yfinance quotes & rescanning..."):
+                    refresh_payload()
+                st.rerun()
+
+    run_every = timedelta(seconds=secs) if mode == "Auto" else None
+
+    @st.fragment(run_every=run_every)
+    def live_section() -> None:
+        if mode == "Auto" and (time.time() - st.session_state.get("last_scan_ts", 0)) >= max(15, secs - 1):
+            refresh_payload()
+            st.rerun()
+
+        html = run_momentum_scan.build_dashboard_html(
+            st.session_state["payload"],
+            live_server=False,
+            embed_streamlit=True,
+        )
+        nonce = st.session_state.get("replay_nonce", 0)
+        html = html.replace("</body>", f"<!-- replay:{nonce} -->\n</body>")
+        if hasattr(st, "iframe"):
+            st.iframe(html, width="stretch", height="content")
+        else:
+            components.html(html, height=3840, scrolling=False)
+
+    live_section()
+
+
+if __name__ == "__main__":
+    main()

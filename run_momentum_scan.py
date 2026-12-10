@@ -351,10 +351,18 @@ def enrich_with_ta(rows: list[dict]) -> list[dict]:
     return enriched
 
 
-def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
+def build_dashboard_html(payload: dict, live_server: bool = False, embed_streamlit: bool = False) -> str:
     """Build a standalone, animated HTML/Tailwind dashboard embedding the scan JSON."""
     data_json = json.dumps(payload, ensure_ascii=False)
     live_flag = "true" if live_server else "false"
+    embed_flag = "true" if embed_streamlit else "false"
+    body_cls = "bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500 selection:text-white" if embed_streamlit else "bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-indigo-500 selection:text-white"
+    wrap_cls = "w-full px-0 pt-0 pb-2 space-y-6 flow-root" if embed_streamlit else "max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6"
+    footer_cls = "text-xs text-slate-500 flex flex-wrap justify-between gap-2 pb-2" if embed_streamlit else "text-xs text-slate-500 flex flex-wrap justify-between gap-2 pb-6"
+    hidden_attr = " hidden" if embed_streamlit else ""
+    header_cls = "hidden" if embed_streamlit else "flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-5"
+    refresh_cls = "hidden" if embed_streamlit else "bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+    header_replay = "" if embed_streamlit else '<button id="replayBtn" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold transition cursor-pointer">Replay Scan Animation</button>'
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -380,10 +388,10 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
     .spark-path {{ stroke-dasharray: 1000; animation: drawLine 1.1s ease-out forwards; }}
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-indigo-500 selection:text-white">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+<body class="{body_cls}">
+  <div id="appWrap" class="{wrap_cls}">
     <!-- Header -->
-    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-5">
+    <header{hidden_attr} class="{header_cls}">
       <div>
         <div class="flex items-center gap-2.5">
           <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-dot"></span>
@@ -393,15 +401,13 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
         <p id="metaSubtitle" class="text-sm text-slate-400 mt-1"></p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <button id="replayBtn" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold transition cursor-pointer">
-          Replay Scan Animation
-        </button>
+        {header_replay}
         <span id="regimeBadge" class="px-3 py-2 rounded-lg border text-xs font-semibold"></span>
       </div>
     </header>
 
     <!-- Live Refresh Controls -->
-    <section class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+    <section{hidden_attr} class="{refresh_cls}">
       <div class="flex flex-wrap items-center gap-3">
         <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Data Refresh:</span>
         <div class="inline-flex rounded-lg bg-slate-950 border border-slate-700 p-0.5 text-xs">
@@ -509,15 +515,16 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
       </div>
     </section>
 
-    <footer class="text-xs text-slate-500 flex flex-wrap justify-between gap-2 pb-6">
-      <span>Developed by Chau, using Python and local resources · NSE NIFTY 50 Momentum Screener · Market data via yfinance (delayed / EOD).</span>
-      <span>Educational analysis only — not SEBI-registered investment advice.</span>
+    <footer class="{footer_cls}">
+      <span>Built by Chau using Python, Pandas, yfinance, Tailwind CSS &amp; JavaScript. Served using GitHub Actions / Pages &amp; Streamlit</span>
+      <span>Delayed Market Data · Educational analysis only — not SEBI-registered investment advice</span>
     </footer>
   </div>
 
   <script>
     let DATA = {data_json};
     const IS_LIVE_SERVER = {live_flag};
+    const IS_EMBED = {embed_flag};
 
     let sortKey = "rs_rating";
     let sortAsc = false;
@@ -832,16 +839,19 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
       document.getElementById(id).addEventListener("change", renderTable);
     }});
 
-    document.getElementById("replayBtn").addEventListener("click", () => {{
-      renderHeaderAndKpis();
-      runPipelineAnimation();
-      renderSectors();
-      renderWatchlist();
-    }});
+    const replayBtn = document.getElementById("replayBtn");
+    if (replayBtn) {{
+      replayBtn.addEventListener("click", () => {{
+        renderHeaderAndKpis();
+        runPipelineAnimation();
+        renderSectors();
+        renderWatchlist();
+      }});
+    }}
 
     // Live refresh controller (Manual / Auto with custom interval)
     const IS_CLOUD_PAGES = !IS_LIVE_SERVER && window.location.protocol.startsWith("http");
-    const CAN_REFRESH = IS_LIVE_SERVER || IS_CLOUD_PAGES;
+    const CAN_REFRESH = !IS_EMBED && (IS_LIVE_SERVER || IS_CLOUD_PAGES);
     const MODE_KEY = IS_CLOUD_PAGES ? "ag_cloud_refresh_mode" : "ag_local_refresh_mode";
     const SEC_KEY = IS_CLOUD_PAGES ? "ag_cloud_auto_seconds" : "ag_local_auto_seconds";
     let refreshMode = localStorage.getItem(MODE_KEY) || (IS_CLOUD_PAGES ? "auto" : "manual");
@@ -1001,6 +1011,31 @@ def build_dashboard_html(payload: dict, live_server: bool = False) -> str:
     renderTable();
     updateRefreshUI();
     startTickLoop();
+
+    if (IS_EMBED) {{
+      const syncEmbedHeight = () => {{
+        try {{
+          const wrap = document.getElementById("appWrap");
+          const foot = document.querySelector("footer");
+          if (window.frameElement && wrap) {{
+            const bottom = foot
+              ? foot.getBoundingClientRect().bottom
+              : wrap.getBoundingClientRect().bottom;
+            const target = Math.ceil(Math.max(bottom + 8, wrap.scrollHeight + 8));
+            window.frameElement.style.height = target + "px";
+            if (window.frameElement.parentElement) {{
+              window.frameElement.parentElement.style.height = "auto";
+            }}
+          }}
+        }} catch (_) {{}}
+      }};
+      if (typeof ResizeObserver !== "undefined") {{
+        new ResizeObserver(syncEmbedHeight).observe(document.getElementById("appWrap"));
+      }}
+      window.addEventListener("load", syncEmbedHeight);
+      setTimeout(syncEmbedHeight, 150);
+      setTimeout(syncEmbedHeight, 600);
+    }}
   </script>
 </body>
 </html>

@@ -36,4 +36,4 @@ pip install -r requirements.txt
 
 ---
 
-_Developed by Chau, using Python and local resources. Educational analysis only — not SEBI-registered investment advice._
+_Built by Chau using Python, Pandas, yfinance, Tailwind CSS & JavaScript. Served using GitHub Actions / Pages & Streamlit · Delayed Market Data · Educational analysis only — not SEBI-registered investment advice._
